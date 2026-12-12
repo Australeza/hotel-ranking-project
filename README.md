@@ -1,11 +1,14 @@
 # Hotel Search Ranking: Learning to Rank
 
 ![Python](https://img.shields.io/badge/python-3.7+-blue.svg)
-![XGBoost](https://img.shields.io/badge/XGBoost-XGBRanker-green.svg)
+![XGBoost](https://img.shields.io/badge/XGBoost-LambdaMART-green.svg)
+![Report](https://img.shields.io/badge/report-graded%209%2F10-brightgreen.svg)
 
 Ranking hotels in Expedia search results so that the hotels a user is most likely to book come first. This was a group project in the *Data Mining Techniques* course at Vrije Universiteit Amsterdam, 2022.
 
-**Result:** a pairwise XGBoost ranker reaches **NDCG@5 = 0.38** on held-out searches.
+**Result:** an XGBoost LambdaMART ranker scored **NDCG@5 = 0.392** on the course's Kaggle competition (hidden test set), ahead of gradient boosting (0.346) and random forest (0.322).
+
+📄 **[Read the full report (PDF, graded 9/10)](assignment-2/DMT-2022-assignment-2-report.pdf)**
 
 ---
 
@@ -17,42 +20,45 @@ Relevance labels: **5** = booked, **1** = clicked but not booked, **0** = neithe
 
 ## Data
 
-- About **5 million search–hotel rows** for training and 5 million for testing, covering about 129,000 hotels and 55 columns: hotel features, search details, user history and competitor prices.
-- The data is heavily imbalanced: 138,390 bookings and 83,489 clicks without a booking. That is about 1 booking in 36 rows.
-- The data comes from Expedia, as used in the [ICDM 2013 "Personalize Expedia Hotel Searches" competition](https://www.kaggle.com/c/expedia-personalized-sort). It is too large for this repository and is not included.
+- Expedia search logs from November 2012 to June 2013: **4.96 million search–hotel rows** from 199,795 searches and 129,113 hotels, with 54 features covering the search query, hotel characteristics, user history and competitor prices. The test set is the same size.
+- The data is heavily imbalanced: 2.8% of rows are bookings and 4.5% are clicks.
+- About 7,800 hotels appear only in the test set, so features built from a hotel's past performance have to avoid leakage.
+- The data comes from Expedia's [ICDM 2013 Kaggle competition](https://www.kaggle.com/c/expedia-personalized-sort). It is too large for this repository and is not included.
 
 ## Approach
 
 | Notebook | What it does |
 | :--- | :--- |
-| [`assignment-2-EDA`](assignment-2/assignment-2-EDA.ipynb) | Exploration: missing values, price distributions, overlap of hotels between train and test |
+| [`assignment-2-EDA`](assignment-2/assignment-2-EDA.ipynb) | Exploration: missing values, price distributions, position bias, overlap of hotels between train and test |
 | [`assignment-2`](assignment-2/assignment-2.ipynb) | Feature engineering, evaluation framework, model tuning and comparison |
 
+**Missing values.** Missing review scores, location scores and distances turned out to predict fewer bookings, so they were filled with worst-case values. The eight competitor-price columns were merged into one feature: "is any competitor cheaper?"
+
 **Feature engineering**
-- **Price rank within the search**, and how a hotel's price compares with the median price in its country and with the most expensive hotel in the same search.
-- **Fit to the user's history**: the difference between the hotel's price and star rating and those the user booked before.
-- **Competitor pricing**: whether a competitor offers the same hotel more cheaply.
-- **Hotel popularity**: each hotel's average relevance from other searches, computed out-of-fold (K-fold target encoding grouped by search) so that a search's own outcome never leaks into its features.
-- Missing values imputed with feature-specific defaults (for example, the lowest observed value for missing query-affinity scores).
+- **Price rank** of each hotel within its search.
+- **Price change**: current price against the hotel's historical price (log difference).
+- **Fit to the user's history**: the gap between the hotel's price and star rating and the user's past bookings.
+- **Hotel quality**: how often a hotel is clicked or booked in other searches, computed with **K-fold target encoding** to prevent overfitting. This alone raised NDCG@5 from 0.356 to 0.365.
 
 **Evaluation**
 - NDCG@5 implemented from scratch, with unit tests.
-- **Grouped cross-validation** (`GroupKFold` on search ID): every search is entirely in either the training or the validation fold, so the model is always tested on searches it has never seen.
+- The training data was split 40 / 40 / 20, with the 20% used for hyperparameter tuning by **5-fold cross-validation grouped by search**. That way, every search is entirely in either training or validation.
+- Cross-validation scores tracked the Kaggle scores closely.
 
-**Models**
-- **XGBoost ranker** (`XGBRanker`, pairwise objective), tuned by grouped 5-fold cross-validation over learning rate, tree depth and minimum child weight.
-- Pointwise alternatives: XGBoost regression, random forest and gradient boosting, predicting the relevance score directly.
+**Models:** random forest and gradient boosting (pointwise regression on the relevance score), and an **XGBoost LambdaMART ranker** (pairwise), tuned for learning rate, tree depth and minimum child weight.
 
 ## Results
 
-| Model | NDCG@5 |
-| :--- | ---: |
-| **XGBRanker (pairwise), held-out validation** | **0.382** |
-| XGBRanker, grouped 5-fold cross-validation during tuning | 0.375 |
+NDCG@5:
 
-Hyperparameter tuning made only small differences. Learning rates from 0.17 to 0.26 changed NDCG@5 by less than 0.001, and tree depths from 4 to 9 gave between 0.364 and 0.375. Deeper trees did worse.
+| Model | Cross-validation | Held-out test | Kaggle |
+| :--- | ---: | ---: | ---: |
+| Random forest | 0.324 | 0.328 | 0.322 |
+| Gradient boosting | 0.341 | 0.346 | 0.346 |
+| **XGBoost LambdaMART** | **0.375** | **0.383** | **0.392** |
+
+The ranker, which learns from pairs of hotels within the same search, clearly beat the regression models. This matches what the top teams in the original Expedia competition found.
 
 ## Team
 
-Group 114, *Data Mining Techniques* 2022, Vrije Universiteit Amsterdam. Forked from the group's repository, [wolfbrr/DMT-2022-114](https://github.com/wolfbrr/DMT-2022-114).
-
+Clifton Roozendal, Boris Wolfson and Elisavet Karanikola, *Data Mining Techniques* 2022, Vrije Universiteit Amsterdam. Forked from the group's repository, [wolfbrr/DMT-2022-114](https://github.com/wolfbrr/DMT-2022-114).
